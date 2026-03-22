@@ -10,6 +10,7 @@ import tkinter as tk
 import serial
 from serial.tools import list_ports as serLP
 from multiprocessing import Process, Value, Array, Pool
+import json
 
 # CUSTOM WAIT
 def waitUntil(target_ts):
@@ -65,10 +66,13 @@ def ttyStroboP(): # Strobo wrapper
 	pt.start()
 	
 def ttyStrobo():
-	global pt
 	import serial
-	tty_arr0 = [0xFF,0x60,0xF3,0x0A]
-	tty_arr1 = [0xFF,0x6F,0xF3,0x0A]
+	tty_arr0 = [0xFF,0x60,0x60,0x60,0x60,0x60,0x60,0xF3,0x0A]
+	arrcfg=[]
+	for litem in stroboCfg:
+		valL=litem*0xF+0x60
+		arrcfg+=[valL] 
+	tty_arr1 = [0xFF]+arrcfg+[0xF3,0x0A]
 	tsleep = int(entr_strobo.get())/1000
 	tsleepH = tsleep*float(entr_stroboT.get())
 	tsleepL = tsleep-tsleepH
@@ -136,22 +140,18 @@ def ttyQuattro():
 		tty_arr = [0xFF,0xFC,0x6F,0x60,0x60,0x60,0xF3,0x0A]
 		tty_obj.write(tty_arr)
 		target_ts+=tsleep
-		#sleep(tsleep)
 		waitUntil(target_ts)
 		tty_arr = [0xFF,0xFC,0x60,0x6F,0x60,0x60,0xF3,0x0A]
 		tty_obj.write(tty_arr)
 		target_ts+=tsleep
-		#sleep(tsleep)
 		waitUntil(target_ts)
 		tty_arr = [0xFF,0xFC,0x60,0x60,0x6F,0x60,0xF3,0x0A]
 		tty_obj.write(tty_arr)
 		target_ts+=tsleep
-		#sleep(tsleep)
 		waitUntil(target_ts)
 		tty_arr = [0xFF,0xFC,0x60,0x60,0x60,0x6F,0xF3,0x0A]
 		tty_obj.write(tty_arr)
 		target_ts+=tsleep
-		#sleep(tsleep)
 		waitUntil(target_ts)
 
 def ttyPulseP(): # Pulse wrapper
@@ -163,19 +163,24 @@ def ttyPulseP(): # Pulse wrapper
 
 def ttyPulse():
 	target_ts=time.time()
-	global pt
 	import serial
-	tty_arr = [0xFF,0x60,0xF3,0x0A]
+	tty_arr0 = [0xFF,0x60,0x60,0x60,0x60,0x60,0x60,0xF3,0x0A]
+	arrcfg=[]
+	for litem in pulseCfg:
+		valL=litem*0xF+0x60
+		arrcfg+=[valL] 
+	tty_arr1 = [0xFF]+arrcfg+[0xF3,0x0A]
 	tsleep = 60/float(entr_pulse.get())
 	tsleepOn=0.1*tsleep
 	tsleepOff=0.9*tsleep
+	target_ts+=tsleepOn
 	while(True):
-		tty_arr = [0xFF,0x6F,0xF3,0x0A]
-		tty_obj.write(tty_arr)
+		# ON CYCLE
+		tty_obj.write(tty_arr1)
 		target_ts+=tsleepOn
 		waitUntil(target_ts)
-		tty_arr = [0xFF,0x60,0xF3,0x0A]
-		tty_obj.write(tty_arr)
+		# OFF CYCLE
+		tty_obj.write(tty_arr0)
 		target_ts+=tsleepOff
 		waitUntil(target_ts)
 
@@ -203,7 +208,7 @@ def flagStop():
 		pt.terminate()
 		pt=None
 	else:
-		print("debug: no process running")
+		print("debug: no subprocess running")
 	# NOTE: The leading '0x0A' character is used to force exit from any incomplete previous serial stream
 	tty_arr = [0x0A,0xFF,0x60,0x60,0x60,0x60,0x60,0x60,0xF3,0x0A]
 	try:
@@ -212,10 +217,22 @@ def flagStop():
 		messagebox.showerror("Serial ERROR","Exception: "+repr(e),parent=rootW)
 	print("debug: STOP")
 
+### WINDOW IS CLOSED ###
+def winClose():
+	global pt
+	if(pt!=None):
+		pt.terminate()
+		pt=None
+	rootW.destroy()
+
 # Default settings
 global pt
 pt = None
 relpath=os.path.dirname(sys.argv[0])
+
+# LOAD SETTINGS
+with open(relpath+"/config.json") as f:
+    jdata = json.load(f)
 
 # LOAD CUSTOM ORGANIZER
 global isset_org
@@ -249,6 +266,7 @@ imglogo128=relpath+"/logo.png"
 rootW.geometry("640x480")
 rootW.title("Power over UART")
 rootW.configure(bg='#007FFF')
+rootW.protocol("WM_DELETE_WINDOW",  winClose)
 try:
 	imgF = Image.open(imglogo128)
 	imgO = ImageTk.PhotoImage(imgF)
@@ -303,6 +321,8 @@ butt_quattro = tk.Button(rootW,text="QUATTRO",command=ttyQuattroP,bg="yellow")
 butt_quattro.place(x=210,y=120,h=30)
 
 # SECTION 3.2 : BPM Pulse
+global pulseCfg
+pulseCfg = jdata["Pulse"]
 global pulse_user
 pulse_user = StringVar(rootW, value="120")
 global entr_pulse
@@ -312,6 +332,8 @@ butt_pulse = tk.Button(rootW,text="PULSE",command=ttyPulseP,bg="yellow")
 butt_pulse.place(x=530,y=120,h=30)
 
 # SECTION 4.1 : STROBO ms
+global stroboCfg
+stroboCfg = jdata["Strobo"]
 global strobo_user
 strobo_user = StringVar(rootW, value="150")
 global stroboT_user
@@ -326,21 +348,21 @@ butt_strobo = tk.Button(rootW,text="STROBO",command=ttyStroboP,bg="yellow")
 butt_strobo.place(x=210,y=170,h=30)
 
 # SECTION 4.2 : MISC COLORS
-butt_miscR = tk.Button(rootW,command=lambda: ttySetL([0,255,0,0,0]),bg="#FF0000")
+butt_miscR = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["R"]),bg="#FF0000")
 butt_miscR.place(x=340,y=170,h=30,w=30)
-butt_miscO = tk.Button(rootW,command=lambda: ttySetL([0,255,0,0,255]),bg="#FF7F00")
+butt_miscO = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["O"]),bg="#FF7F00")
 butt_miscO.place(x=375,y=170,h=30,w=30)
-butt_miscY = tk.Button(rootW,command=lambda: ttySetL([0,255,127,0,255]),bg="#FFFF00")
+butt_miscY = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["Y"]),bg="#FFFF00")
 butt_miscY.place(x=410,y=170,h=30,w=30)
-butt_miscG = tk.Button(rootW,command=lambda: ttySetL([0,0,255,0,0]),bg="#00FF00")
+butt_miscG = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["G"]),bg="#00FF00")
 butt_miscG.place(x=445,y=170,h=30,w=30)
-butt_miscC = tk.Button(rootW,command=lambda: ttySetL([0,0,255,255,0]),bg="#00FFFF")
+butt_miscC = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["C"]),bg="#00FFFF")
 butt_miscC.place(x=480,y=170,h=30,w=30)
-butt_miscB = tk.Button(rootW,command=lambda: ttySetL([0,0,0,255,0]),bg="#0000FF")
+butt_miscB = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["B"]),bg="#0000FF")
 butt_miscB.place(x=515,y=170,h=30,w=30)
-butt_miscV = tk.Button(rootW,command=lambda: ttySetL([0,255,0,127,0]),bg="#FF00FF")
+butt_miscV = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["M"]),bg="#FF00FF")
 butt_miscV.place(x=550,y=170,h=30,w=30)
-butt_miscW = tk.Button(rootW,command=lambda: ttySetL([255,255,255,255,255]),bg="#FFFFFF")
+butt_miscW = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["W"]),bg="#FFFFFF")
 butt_miscW.place(x=585,y=170,h=30,w=30)
 
 # SECTION -1 : STOP
