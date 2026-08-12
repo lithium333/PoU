@@ -149,7 +149,7 @@ def ttyQuattro():
 		tty_obj.write(tty_arr)
 		target_ts+=tsleep
 		waitUntil(target_ts)
-		tty_arr = [0xFF,0xFC,0x60,0x60,0x60,0x6F,0xF3,0x0A]
+		tty_arr = [0xFF,0xFC,0x6F,0x6F,0x60,0x6F,0xF3,0x0A]
 		tty_obj.write(tty_arr)
 		target_ts+=tsleep
 		waitUntil(target_ts)
@@ -183,6 +183,56 @@ def ttyPulse():
 		tty_obj.write(tty_arr0)
 		target_ts+=tsleepOff
 		waitUntil(target_ts)
+
+def ttyMultiColorP(): # MultiColor effect wrapper
+	global pt
+	if(pt!=None):
+		flagStop()
+	pt = Process(target=ttyMultiColor)
+	pt.start()
+
+def ttyMultiColor():
+	target_ts=time.time()
+	import serial
+	tty_arr0 = [0xFF,0xFC,0x9F,0x9F,0x90,0x90,0x90,0x90,0xF3,0x0A]
+	tsdelay = int(entr_multiTiming.get())/256000 # 256 steps per each color change, time given in ms, delay in seconds (/1000)
+	while(True):
+		for i in range(0,256): # R FULL, G increasing, B(6,7) OFF
+			tty_arr0[4]=0x90+i//16 # G channel MSB
+			tty_arr0[5]=0x90+i%16 # G channel LSB
+			tty_obj.write(tty_arr0)
+			target_ts+=tsdelay
+			waitUntil(target_ts)
+		for i in range(0,256): # R decreasing, G FULL, B OFF
+			tty_arr0[2]=0x90+((255-i)//16) # R channel MSB
+			tty_arr0[3]=0x90+((255-i)%16) # R channel LSB
+			tty_obj.write(tty_arr0)
+			target_ts+=tsdelay
+			waitUntil(target_ts)
+		for i in range(0,256): # R OFF, G FULL, B increasing
+			tty_arr0[6]=0x90+i//16 # B channel MSB
+			tty_arr0[7]=0x90+i%16 # B channel LSB
+			tty_obj.write(tty_arr0)
+			target_ts+=tsdelay
+			waitUntil(target_ts)
+		for i in range(0,256): # R OFF, G decreasing, B FULL
+			tty_arr0[4]=0x90+((255-i)//16) # G channel MSB
+			tty_arr0[5]=0x90+((255-i)%16) # G channel LSB
+			tty_obj.write(tty_arr0)
+			target_ts+=tsdelay
+			waitUntil(target_ts)
+		for i in range(0,256): # R increasing, G OFF, B FULL
+			tty_arr0[2]=0x90+i//16 # R channel MSB
+			tty_arr0[3]=0x90+i%16 # R channel LSB
+			tty_obj.write(tty_arr0)
+			target_ts+=tsdelay
+			waitUntil(target_ts)
+		for i in range(0,256): # R FULL, G OFF, B decreasing
+			tty_arr0[6]=0x90+((255-i)//16) # B channel MSB
+			tty_arr0[7]=0x90+((255-i)%16) # B channel LSB
+			tty_obj.write(tty_arr0)
+			target_ts+=tsdelay
+			waitUntil(target_ts)
 
 def ttySetL(arrVal):
 	global pt
@@ -290,10 +340,10 @@ entr_tty.place(x=20,y=20,h=30,w=175)
 global butt_tty
 butt_tty = tk.Button(rootW,text="CONNECT",bg="#0000FF",fg="white",command=ttyConnect)
 tk.Button(rootW,text="ERROR",bg="#FF0000",fg="white",command=ttyConnect)
-butt_tty.place(x=210,y=20,h=30)
+butt_tty.place(x=210,y=20,h=30,w=100)
 
 # SECTION 1.2 : SET ADDR (BROADCAST!)
-
+# (((not built)))
 
 # SECTION 2.1 : SEND BYTE STREAM
 global byte_user
@@ -302,14 +352,14 @@ global entr_byte
 entr_byte = tk.Entry(rootW, textvariable = byte_user)
 entr_byte.place(x=20,y=70,h=30,w=175)
 butt_byte = tk.Button(rootW,text="SEND BYTES",bg="#5F009F",fg="white",command=ttySend)
-butt_byte.place(x=210,y=70,h=30)
+butt_byte.place(x=210,y=70,h=30,w=100)
 
 # SECTION 2.2 A : SEND CUSTOM SEQUENCE LOOP
 butt_cseq = tk.Button(rootW,text="CUST. LOOP",command=ttyCseqP)
 butt_cseq.place(x=340,y=70,h=30,w=90)
 # SECTION 2.2 B : SEND CUSTOM SEQUENCE ONCE
 butt_cseq = tk.Button(rootW,text="CUST. ONCE",command=ttyCseqOnceP)
-butt_cseq.place(x=440,y=70,h=30,w=90)
+butt_cseq.place(x=440,y=70,h=30,w=100)
 
 # SECTION 3.1 : BPM 1-2-3-4
 global quattro_user
@@ -318,7 +368,7 @@ global entr_quattro
 entr_quattro = tk.Entry(rootW, textvariable = quattro_user)
 entr_quattro.place(x=20,y=120,h=30,w=175)
 butt_quattro = tk.Button(rootW,text="QUATTRO",command=ttyQuattroP,bg="yellow")
-butt_quattro.place(x=210,y=120,h=30)
+butt_quattro.place(x=210,y=120,h=30,w=100)
 
 # SECTION 3.2 : BPM Pulse
 global pulseCfg
@@ -329,7 +379,7 @@ global entr_pulse
 entr_pulse = tk.Entry(rootW, textvariable = pulse_user)
 entr_pulse.place(x=340,y=120,h=30,w=175)
 butt_pulse = tk.Button(rootW,text="PULSE",command=ttyPulseP,bg="yellow")
-butt_pulse.place(x=530,y=120,h=30)
+butt_pulse.place(x=530,y=120,h=30,w=100)
 
 # SECTION 4.1 : STROBO ms
 global stroboCfg
@@ -345,7 +395,7 @@ global entr_stroboT
 entr_stroboT = tk.Entry(rootW, textvariable = stroboT_user)
 entr_stroboT.place(x=120,y=170,h=30,w=75)
 butt_strobo = tk.Button(rootW,text="STROBO",command=ttyStroboP,bg="yellow")
-butt_strobo.place(x=210,y=170,h=30)
+butt_strobo.place(x=210,y=170,h=30,w=100)
 
 # SECTION 4.2 : MISC COLORS
 butt_miscR = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["R"]),bg="#FF0000")
@@ -365,9 +415,18 @@ butt_miscV.place(x=550,y=170,h=30,w=30)
 butt_miscW = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["W"]),bg="#FFFFFF")
 butt_miscW.place(x=585,y=170,h=30,w=30)
 
+# SECTION 5.1 : MULTICOLOR (ms for a single color change)
+global multiTiming_user
+multiTiming_user = StringVar(rootW, value="500")
+global entr_multiTiming
+entr_multiTiming = tk.Entry(rootW, textvariable = multiTiming_user)
+entr_multiTiming.place(x=20,y=220,h=30,w=175)
+buttMulti = tk.Button(rootW,text="MULTICOLOR",command=ttyMultiColorP,bg="yellow")
+buttMulti.place(x=210,y=220,h=30,w=100)
+
 # SECTION -1 : STOP
 butt_stop = tk.Button(rootW,text="STOP/CLEAR",command=flagStop,fg='white',bg='red')
-butt_stop.place(x=20,y=270,h=30)
+butt_stop.place(x=20,y=320,h=30,w=110)
 
 
 rootW.mainloop()
