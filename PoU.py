@@ -71,35 +71,84 @@ def ilSecondoProcesso(queue_cmd,queue_dat,queue_ret,queue_tty):
 		elif(secondo_mod == 2 or secondo_mod == 3):
 			target_ts=time.time()
 			looprun = True
-			isset_org = secondo_cfg
+			isset_org = secondo_cfg[0]
+			midiMode = secondo_cfg[1]
+			beatONcnt=0
+			beatOFFcnt=0
 			while(looprun):
 				for istr in isset_org:
-					if(looprun):
-						if(istr[0]==1):
-							work_tty.write(istr[1])
-						if(istr[0]==2):
-							target_ts+=(istr[1]/1000)
-							# Waiting Block
-							veryshorttime = True
+					if(istr[0]==1 and looprun): # WRITE tty INSTR
+						work_tty.write(istr[1])
+						# Check Queue
+						if not queue_cmd.empty():
+							newcmd = queue_cmd.get()
+							if (newcmd == "switch"):
+								newmod = queue_dat.get()
+								if (newmod[0] in secondo_dic):
+									secondo_mod = secondo_dic[newmod[0]]
+									secondo_cfg = newmod[1]
+									looprun = False
+							elif(newcmd == "beatmidiON"):
+								beatONcnt+=1
+							elif(newcmd == "beatmidiOFF"):
+								beatOFFcnt+=1
+						print("custom: writing TTY")
+					if(istr[0]==2 and looprun): # WAIT ms INSTR
+						target_ts+=(istr[1]/1000)
+						# Waiting Block
+						veryshorttime = True
+						timediff=target_ts-time.time()
+						while((veryshorttime or timediff>0) and looprun):
+							veryshorttime = False
+							if(timediff>0.05): #sleep slice 50ms
+								timediff=0.05
+							if(timediff>0):
+								sleep(timediff)
+							# Check Queue
+							if not queue_cmd.empty():
+								newcmd = queue_cmd.get()
+								if (newcmd == "switch"):
+									newmod = queue_dat.get()
+									if (newmod[0] in secondo_dic):
+										secondo_mod = secondo_dic[newmod[0]]
+										secondo_cfg = newmod[1]
+										looprun = False
+								elif(newcmd == "beatmidiON"):
+									beatONcnt+=1
+								elif(newcmd == "beatmidiOFF"):
+									beatOFFcnt+=1
+							# Get Next Time Amount
 							timediff=target_ts-time.time()
-							while((veryshorttime or timediff>0) and looprun):
-								veryshorttime = False
-								if(timediff>0.05): #sleep slice 50ms
-									timediff=0.05
-								if(timediff>0):
-									sleep(timediff)
-								# Check Queue
-								if not queue_cmd.empty():
-									if (queue_cmd.get() == "switch"):
-										newmod = queue_dat.get()
-										if (newmod[0] in secondo_dic):
-											secondo_mod = secondo_dic[newmod[0]]
-											secondo_cfg = newmod[1]
-											looprun = False
-								# Get Next Time Amount
-								timediff=target_ts-time.time()
+						print("custom: waiting delay")
+					if(istr[0]==3 and (midiMode!=0) and looprun): # MIDI beat wait
+						midiWait = True
+						if(beatONcnt>0 and istr[1]==1):
+							midiWait = False
+							beatONcnt-=1
+						if(beatOFFcnt>0 and istr[1]==0):
+							midiWait = False
+							beatOFFcnt-=1
+						while(midiWait):
+							sleep(0.05)
+							# Check Queue
+							if not queue_cmd.empty():
+								newcmd = queue_cmd.get()
+								if (newcmd == "switch"):
+									newmod = queue_dat.get()
+									if (newmod[0] in secondo_dic):
+										secondo_mod = secondo_dic[newmod[0]]
+										secondo_cfg = newmod[1]
+										looprun = False
+										midiWait = False
+								elif(newcmd == "beatmidiON" and istr[1]==1):
+									midiWait = False
+								elif(newcmd == "beatmidiOFF" and istr[1]==0):
+									midiWait = False
+						print("custom: waiting midi Beat")
 				# Exit from LOOP if Custom Once
 				if(secondo_mod==2):
+					if(midiMode!=0):
+						queue_ret.put(1)
 					looprun = False
 					secondo_mod = 1
 
@@ -254,7 +303,7 @@ def ilSecondoProcesso(queue_cmd,queue_dat,queue_ret,queue_tty):
 			secondo_mod=0
 
 ### PROCESS : MIDI LISTENER (ALL 16 MIDI CHs -> 0xFF BRD PoU ; Note N* -> PWM OUT*) ###
-def midiP(queueCmd,queueRet,queueSer,midiTarget):
+def midiP(queueCmd,queueRet,queueSer,midiTarget,midiMode):
 	retVal=0
 	if(platform=="win32"):
 		mid_in_port = None
@@ -274,11 +323,26 @@ def midiP(queueCmd,queueRet,queueSer,midiTarget):
 				luce = midi_command.note
 				if luce in range(0,6):
 					if(midi_command.velocity > 0):
-						tty_arr = [0xFF] + luce*[0xFC] + [0x6F] + [0xF3,0x0A]
+						if(midiMode==0): # MODE 0 MIDI STANDARD
+							tty_arr = [0xFF] + luce*[0xFC] + [0x6F] + [0xF3,0x0A]
+							queueCmd.put("send")
+							queueSer.put(tty_arr)
+							print("midiP: sending tty")
+						else: # MODE 1-2 MIDI CUUST/CUSTLOOP
+							queueCmd.put("beatmidiON")
+							print("midiP: sending beat to custom")
 					else:
-						tty_arr = [0xFF] + luce*[0xFC] + [0x60] + [0xF3,0x0A]
-				queueCmd.put("send")
-				queueSer.put(tty_arr)
+						if(midiMode==0): # MODE 0 MIDI STANDARD
+							tty_arr = [0xFF] + luce*[0xFC] + [0x60] + [0xF3,0x0A]
+							queueCmd.put("send")
+							queueSer.put(tty_arr)
+							print("midiP: sending tty")
+						else: # MODE 1-2 MIDI CUUST/CUSTLOOP
+							queueCmd.put("beatmidiOFF")
+							print("midiP: sending beat to custom")
+				if not queueRet.empty():
+					if (queueRet.get()==1 and midiMode==1):
+						print("midiP: sending beat to custom UNUSED from now")
 
 
 ### ### ### ONLY MAIN PROCESS BEGIN ### ### ###
@@ -337,8 +401,7 @@ if __name__ == '__main__':
 
 	### MIDI START WRAPPER ###
 	def midiStart():
-		global butt_midi
-		global entr_midi
+		global butt_midi,entr_midi,cboxCust
 		global lsMIDI
 		global pt
 		global queue_cmd
@@ -347,10 +410,19 @@ if __name__ == '__main__':
 		midiTarget = lsMIDI[midiID]
 		if(pt!=None):
 			flagStop()
-		pt = Process(target=midiP, args=(queue_cmd,queue_ret,queue_tty,midiTarget))
+		midiMode = cboxCust.get()
+		pt = Process(target=midiP, args=(queue_cmd,queue_ret,queue_tty,midiTarget,midiMode))
 		pt.start()
 		queue_cmd.put("switch")
-		queue_dat.put(("idle",midiTarget))
+		if(midiMode==0):
+			queue_dat.put(("idle",None)) # MODE 0 : midi no-cust (pulse)
+		else:
+			global isset_orgV, entr_cust
+			curCustID = entr_cust.curselection()[0]
+			if(midiMode==2):
+				queue_dat.put(("custloop",(isset_orgV[curCustID],1))) # MODE 1 : cust-midi once
+			else:
+				queue_dat.put(("cust",(isset_orgV[curCustID],1))) # MODE 2 : cust-midi loop
 		if (queue_ret.get()==0):
 			butt_midi.configure(bg="green")
 			butt_midi.configure(text="MIDI ON")
@@ -386,14 +458,15 @@ if __name__ == '__main__':
 	def effectCseq(looping):
 		global pt
 		global queue_cmd, queue_dat
-		global isset_org
+		global isset_orgV, entr_cust
 		if(pt!=None):
 			flagStop()
+		curCustID = entr_cust.curselection()[0]
 		queue_cmd.put("switch")
 		if(looping):
-			queue_dat.put(("custloop",isset_org))
+			queue_dat.put(("custloop",(isset_orgV[curCustID],0)))
 		else:
-			queue_dat.put(("cust",isset_org))
+			queue_dat.put(("cust",(isset_orgV[curCustID],0)))
 	### START 1-2-3-4 LOOP ###
 	def effectQuattro(): # unDosTres4 wrapper
 		global pt
@@ -451,14 +524,13 @@ if __name__ == '__main__':
 		queue_cmd.put("switch")
 		queue_dat.put(("pulse",(tsleepSec,pulseCfg,coeff)))
 
-	def ttyMultiColorP(): # MultiColor effect wrapper
+	### START MULTICOLOR LOOP ###
+	def effectMultiColor(): # MultiColor effect wrapper
 		global pt
 		global queue_cmd, queue_dat
 		if(pt!=None):
 			flagStop()
-		tsdelay = int(entr_multiTiming.get())/256000 # 256 steps per each color change, time given in ms, delay in seconds (/1000)
-		#pt = Process(target=ttyMultiColor, args=(queue_tty,tsdelay,))
-		#pt.start()
+		tsdelay = float(entr_multiTiming.get())/256000 # 256 steps per each color change, time given in ms, delay in seconds (/1000)
 		queue_cmd.put("switch")
 		queue_dat.put(("multicolor",tsdelay))
 
@@ -507,7 +579,8 @@ if __name__ == '__main__':
 	pt = None
 	pt_tty = None
 	relpath=""
-	#os.path.dirname(sys.argv[0])
+	if(platform!="win32"):
+		relpath = os.path.dirname(sys.argv[0]) + "/"
 
 	# SPAWN AUX PROCESS
 	pt_tty = Process(target=ilSecondoProcesso, args=(queue_cmd, queue_dat, queue_ret, queue_tty))
@@ -518,29 +591,42 @@ if __name__ == '__main__':
 	    jdata = json.load(f)
 
 	# LOAD CUSTOM ORGANIZER
-	global isset_org
-	isset_org = []
-	rcnt=0
-	try:
-		orgpath = relpath+"scheduler.ls"
-		fobj = open(orgpath, "r")
-		for orow in fobj:
-			rcnt+=1
-			oargs = orow.rstrip().split(" ")
-			if(oargs[0]=="SEND"):
-				seqb = []
-				nseq = len(oargs)
-				for i in range(1,nseq):
-					seqb+=[int(oargs[i],16)]
-				sset=(1,seqb)
-				isset_org+=[sset]
-			elif(oargs[0]=="WAIT"):
-				sset=(2,float(oargs[1]))
-				isset_org+=[sset]
-			else:
-				raise Exception("Token not valid")
-	except Exception as e:
-		messagebox.showerror("Organizer Load ERROR","Row: "+str(rcnt)+"\nException: "+repr(e))
+	global isset_orgV
+	lsCustFiles = os.listdir(relpath+"custschd")
+	#isset_org = []
+	isset_orgV=[]
+	#rcnt=0
+	for curFileName in lsCustFiles:
+		try:
+			orgpath = relpath+"/custschd/"+curFileName
+			isset_org = []
+			rcnt=0
+			#orgpath = relpath+"scheduler.ls"
+			fobj = open(orgpath, "r")
+			for orow in fobj:
+				rcnt+=1
+				oargs = orow.rstrip().split(" ")
+				if(oargs[0]=="SEND"): # SEND DATA ON PoU instruction
+					seqb = []
+					nseq = len(oargs)
+					for i in range(1,nseq):
+						seqb+=[int(oargs[i],16)]
+					sset=(1,seqb)
+					isset_org+=[sset]
+				elif(oargs[0]=="WAIT"): # WAIT TIME ms instruction
+					sset=(2,float(oargs[1]))
+					isset_org+=[sset]
+				elif(oargs[0]=="BEATON"): # WAIT BPM STROKE ON (MIDI only, else ignored)
+					sset=(3,1)
+					isset_org+=[sset]
+				elif(oargs[0]=="BEATOFF"): # WAIT BPM STROKE ON (MIDI only, else ignored)
+					sset=(3,0)
+					isset_org+=[sset]
+				else:
+					raise Exception("Token not valid")
+			isset_orgV.append(isset_org)
+		except Exception as e:
+			messagebox.showerror("Organizer Load ERROR","File:"+curFileName+"\nRow: "+str(rcnt)+"\nException: "+repr(e))
 
 	# MAIN WINDOW
 	global rootW
@@ -566,104 +652,128 @@ if __name__ == '__main__':
 		if(serOBJ.hwid!="n/a"):
 			lsTTY.append(serOBJ.device)
 	global entr_tty
-	entr_tty = tk.Listbox(rootW, selectmode=SINGLE, height=len(lsTTY))
+	entr_tty = tk.Listbox(rootW, selectmode=SINGLE, exportselection=False, height=len(lsTTY))
 	for seritem in lsTTY:
 		entr_tty.insert(END, seritem)
-	entr_tty.place(x=20,y=20,h=30,w=175)
+	entr_tty.place(x=20,y=20,h=40,w=160)
+	scr_tty = tk.Scrollbar(rootW)
+	scr_tty.place(x=180,y=20,h=40,w=15)
+	entr_tty.config(yscrollcommand = scr_tty.set)
+	scr_tty.config(command = entr_tty.yview)
 	global butt_tty
 	butt_tty = tk.Button(rootW,text="CONNECT",bg="#0000FF",fg="white",command=ttyConnect)
-	butt_tty.place(x=210,y=20,h=30,w=100)
+	butt_tty.place(x=210,y=20,h=40,w=100)
 
-	# SECTION 1.2 : MIDI
+	# SECTION 1.2 : MIDI NAME
 	global lsMIDI
 	if(platform=="win32"):
 		lsMIDI = []
 	else:
 		lsMIDI = mido.get_input_names()
 	global entr_midi
-	entr_midi = tk.Listbox(rootW, selectmode=SINGLE, height=len(lsMIDI))
+	entr_midi = tk.Listbox(rootW, selectmode=SINGLE, exportselection=False, height=len(lsMIDI))
 	for midiitem in lsMIDI:
 		entr_midi.insert(END, midiitem)
-	entr_midi.place(x=340,y=20,h=30,w=175)
-	global butt_midi
-	butt_midi = tk.Button(rootW,text="START",bg="#0000FF",fg="white",command=midiStart)
-	butt_midi.place(x=530,y=20,h=30,w=100)
+	entr_midi.place(x=340,y=20,h=40,w=265)
+	scr_midi = tk.Scrollbar(rootW)
+	scr_midi.place(x=605,y=20,h=40,w=15)
+	entr_midi.config(yscrollcommand = scr_midi.set)
+	scr_midi.config(command = entr_midi.yview)
 
 	# SECTION 2.1 : SEND BYTE STREAM
 	global byte_user
 	byte_user = StringVar(rootW, value="FF 61 61 61 61 61 61 F3 0A")
 	global entr_byte
-	entr_byte = tk.Entry(rootW, textvariable = byte_user)
-	entr_byte.place(x=20,y=70,h=30,w=175)
+	entr_byte = tk.Entry(rootW, textvariable = byte_user, exportselection=False)
+	entr_byte.place(x=20,y=80,h=30,w=175)
 	butt_byte = tk.Button(rootW,text="SEND BYTES",bg="#5F009F",fg="white",command=ttySend)
-	butt_byte.place(x=210,y=70,h=30,w=100)
+	butt_byte.place(x=210,y=80,h=30,w=100)
 
-	# SECTION 2.2 A : SEND CUSTOM SEQUENCE LOOP
-	butt_cseq = tk.Button(rootW,text="CUST. LOOP",command=lambda: effectCseq(True))
-	butt_cseq.place(x=340,y=70,h=30,w=90)
-	# SECTION 2.2 B : SEND CUSTOM SEQUENCE ONCE
-	butt_cseq = tk.Button(rootW,text="CUST. ONCE",command=lambda: effectCseq(False))
-	butt_cseq.place(x=440,y=70,h=30,w=100)
+	# SECTION 2.2 : MIDI BUTTON & CUST-MIDI CHECKBOX
+	butt_midi = tk.Button(rootW,text="ATTACH MIDI",bg="#0000FF",fg="white",command=midiStart)
+	butt_midi.place(x=340,y=80,h=30,w=100)
+	global cboxCust
+	cboxCust = tk.IntVar()
+	check_cust1 = tk.Checkbutton(rootW, text='Cust',variable=cboxCust, onvalue=1, offvalue=0, bg="#0000FF")
+	check_cust2 = tk.Checkbutton(rootW, text='CustLoop',variable=cboxCust, onvalue=2, offvalue=0, bg="#0000FF")
+	check_cust1.place(x=455,y=80,h=30,w=60)
+	check_cust2.place(x=530,y=80,h=30,w=90)
 
 	# SECTION 3.1 : BPM Pulse/1-2-3-4
 	global pulse_user
 	pulseCfg = jdata["Pulse"]
-	(tk.Label(text = "BPM", bg='#007FFF')).place(x=67,y=120,h=30)
+	(tk.Label(text = "BPM", bg='#007FFF')).place(x=67,y=135,h=30)
 	pulse_user = StringVar(rootW, value="120")
-	entr_pulse = tk.Entry(rootW, textvariable = pulse_user)
-	entr_pulse.place(x=20,y=120,h=30,w=45)
+	entr_pulse = tk.Entry(rootW, textvariable = pulse_user, exportselection=False)
+	entr_pulse.place(x=20,y=135,h=30,w=45)
 	butt_pulse = tk.Button(rootW,text="PULSE",command=effectPulse,bg="yellow")
-	butt_pulse.place(x=120,y=120,h=30,w=75)
+	butt_pulse.place(x=120,y=135,h=30,w=75)
 	butt_quattro = tk.Button(rootW,text="QUATTRO",command=effectQuattro,bg="yellow")
-	butt_quattro.place(x=210,y=120,h=30,w=100)
+	butt_quattro.place(x=210,y=135,h=30,w=100)
 
-	# SECTION 3.2 : EMPTY
+	# SECTION 3.2 : CUSTOM SEQ FILE SELECTION
+	global entr_cust
+	entr_cust = tk.Listbox(rootW, selectmode=SINGLE, exportselection=False, height=len(lsMIDI))
+	for custFile in lsCustFiles:
+		entr_cust.insert(END, custFile)
+	entr_cust.place(x=340,y=130,h=40,w=265)
+	scr_cust = tk.Scrollbar(rootW)
+	scr_cust.place(x=605,y=130,h=40,w=15)
+	entr_cust.config(yscrollcommand = scr_cust.set)
+	scr_cust.config(command = entr_cust.yview)
 
 	# SECTION 4.1 : STROBO ms
 	global stroboCfg
 	stroboCfg = jdata["Strobo"]
 	global strobo_user, stroboT_user
-	(tk.Label(text = "ms", bg='#007FFF')).place(x=67,y=170,h=30)
-	(tk.Label(text = "TOn", bg='#007FFF')).place(x=167,y=170,h=30)
+	(tk.Label(text = "ms", bg='#007FFF')).place(x=67,y=190,h=30)
+	(tk.Label(text = "TOn", bg='#007FFF')).place(x=167,y=190,h=30)
 	strobo_user = StringVar(rootW, value="100")
 	stroboT_user = StringVar(rootW, value="0.1")
-	entr_strobo = tk.Entry(rootW, textvariable = strobo_user)
-	entr_strobo.place(x=20,y=170,h=30,w=45)
+	entr_strobo = tk.Entry(rootW, textvariable = strobo_user, exportselection=False)
+	entr_strobo.place(x=20,y=190,h=30,w=45)
 	global entr_stroboT
-	entr_stroboT = tk.Entry(rootW, textvariable = stroboT_user)
-	entr_stroboT.place(x=120,y=170,h=30,w=45)
+	entr_stroboT = tk.Entry(rootW, textvariable = stroboT_user, exportselection=False)
+	entr_stroboT.place(x=120,y=190,h=30,w=45)
 	butt_strobo = tk.Button(rootW,text="STROBO",command=effectStrobo,bg="yellow")
-	butt_strobo.place(x=210,y=170,h=30,w=100)
+	butt_strobo.place(x=210,y=190,h=30,w=100)
+
+	# SECTION 4.2 A : SEND CUSTOM SEQUENCE LOOP
+	butt_cseq = tk.Button(rootW,text="CUST. LOOP",command=lambda: effectCseq(True))
+	butt_cseq.place(x=340,y=190,h=30,w=100)
+	# SECTION 4.2 B : SEND CUSTOM SEQUENCE ONCE
+	butt_cseq = tk.Button(rootW,text="CUST. ONCE",command=lambda: effectCseq(False))
+	butt_cseq.place(x=455,y=190,h=30,w=100)
 
 	# SECTION 5.1 : MULTICOLOR (ms for a single color change)
 	global multiTiming_user
 	multiTiming_user = StringVar(rootW, value="500")
-	entr_multiTiming = tk.Entry(rootW, textvariable = multiTiming_user)
-	entr_multiTiming.place(x=20,y=220,h=30,w=175)
-	buttMulti = tk.Button(rootW,text="MULTICOLOR",command=ttyMultiColorP,bg="yellow")
-	buttMulti.place(x=210,y=220,h=30,w=100)
+	entr_multiTiming = tk.Entry(rootW, textvariable = multiTiming_user, exportselection=False)
+	entr_multiTiming.place(x=20,y=240,h=30,w=175)
+	buttMulti = tk.Button(rootW,text="MULTICOLOR",command=effectMultiColor,bg="yellow")
+	buttMulti.place(x=210,y=240,h=30,w=100)
 
 	# SECTION 5.2 : MISC COLORS
 	butt_miscR = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["R"]),bg="#FF0000")
-	butt_miscR.place(x=340,y=220,h=30,w=30)
+	butt_miscR.place(x=340,y=240,h=30,w=30)
 	butt_miscO = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["O"]),bg="#FF7F00")
-	butt_miscO.place(x=375,y=220,h=30,w=30)
+	butt_miscO.place(x=375,y=240,h=30,w=30)
 	butt_miscY = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["Y"]),bg="#FFFF00")
-	butt_miscY.place(x=410,y=220,h=30,w=30)
+	butt_miscY.place(x=410,y=240,h=30,w=30)
 	butt_miscG = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["G"]),bg="#00FF00")
-	butt_miscG.place(x=445,y=220,h=30,w=30)
+	butt_miscG.place(x=445,y=240,h=30,w=30)
 	butt_miscC = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["C"]),bg="#00FFFF")
-	butt_miscC.place(x=480,y=220,h=30,w=30)
+	butt_miscC.place(x=480,y=240,h=30,w=30)
 	butt_miscB = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["B"]),bg="#0000FF")
-	butt_miscB.place(x=515,y=220,h=30,w=30)
+	butt_miscB.place(x=515,y=240,h=30,w=30)
 	butt_miscV = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["M"]),bg="#FF00FF")
-	butt_miscV.place(x=550,y=220,h=30,w=30)
+	butt_miscV.place(x=550,y=240,h=30,w=30)
 	butt_miscW = tk.Button(rootW,command=lambda: ttySetL(jdata["RGBmap"]["W"]),bg="#FFFFFF")
-	butt_miscW.place(x=585,y=220,h=30,w=30)
+	butt_miscW.place(x=585,y=240,h=30,w=30)
 
 	# SECTION -1 : STOP
 	butt_stop = tk.Button(rootW,text="STOP/CLEAR",command=flagStop,fg='white',bg='red')
-	butt_stop.place(x=20,y=320,h=30,w=110)
+	butt_stop.place(x=20,y=320,h=30,w=100)
 	
 	# SHOW GUI
 	rootW.mainloop()
