@@ -196,7 +196,7 @@ def ilSecondoProcesso(queue_cmd,queue_dat,queue_ret,queue_tty):
 			target_ts=time.time()
 			tsleep = secondo_cfg[0]
 			pulseCfg = secondo_cfg[1]
-			stroboCoeff = secondo_cfg[2]
+			tsleepH = secondo_cfg[2]
 			looprun = True
 			tty_arr0 = [0xFF,0x60,0x60,0x60,0x60,0x60,0x60,0xF3,0x0A]
 			arrcfg=[]
@@ -205,7 +205,7 @@ def ilSecondoProcesso(queue_cmd,queue_dat,queue_ret,queue_tty):
 				arrcfg+=[valL]
 			tty_arr1 = [0xFF]+arrcfg+[0xF3,0x0A]
 			tty_arr=tty_arr1
-			tsleepH = tsleep*stroboCoeff
+			#tsleepH = tsleep*stroboCoeff
 			tsleepL = tsleep-tsleepH
 			work_tty.write(tty_arr) # OFF ALL RGBY PWM OUTs
 			# Effect MAINLOOP
@@ -499,7 +499,7 @@ if __name__ == '__main__':
 		pulse_user.set(tpbm)
 		tsleep = 60/tpbm
 		queue_cmd.put("switch")
-		queue_dat.put(("pulse",(tsleep,pulseCfg,0.1)))
+		queue_dat.put(("pulse",(tsleep,pulseCfg,tsleep/10)))
 
 	### START STROBO LOOP ###
 	def effectStrobo(): # Strobo wrapper
@@ -509,20 +509,21 @@ if __name__ == '__main__':
 		if(pt!=None):
 			flagStop()
 		tsleep = int(strobo_user.get())
-		if(tsleep>200):
-			tsleep=250
-		if(tsleep<20):
-			tsleep=20
+		if(tsleep>500):
+			tsleep=500
+		if(tsleep<30):
+			tsleep=30
 		strobo_user.set(tsleep)
 		tsleepSec = float(tsleep)/1000
-		coeff = float(stroboT_user.get())
-		if(coeff>0.9):
-			coeff=0.9
-		if(coeff<0.1):
-			coeff=0.1
+		coeff = int(stroboT_user.get())
+		if(coeff>25):
+			coeff=25
+		if(coeff<5):
+			coeff=5
 		stroboT_user.set(coeff)
+		coeffSec = float(coeff)/1000
 		queue_cmd.put("switch")
-		queue_dat.put(("pulse",(tsleepSec,pulseCfg,coeff)))
+		queue_dat.put(("pulse",(tsleepSec,pulseCfg,coeffSec)))
 
 	### START MULTICOLOR LOOP ###
 	def effectMultiColor(): # MultiColor effect wrapper
@@ -669,6 +670,8 @@ if __name__ == '__main__':
 	if(platform=="win32"):
 		lsMIDI = []
 	else:
+		# open virtual port and get all ports
+		bridgeMidi = mido.open_ioport('PoU_MIDI_Bridge',virtual=True,callback=lambda loopmsg: bridgeMidi.send(loopmsg))
 		lsMIDI = mido.get_input_names()
 	global entr_midi
 	entr_midi = tk.Listbox(rootW, selectmode=SINGLE, exportselection=False, height=len(lsMIDI))
@@ -726,10 +729,10 @@ if __name__ == '__main__':
 	global stroboCfg
 	stroboCfg = jdata["Strobo"]
 	global strobo_user, stroboT_user
-	(tk.Label(text = "ms", bg='#007FFF')).place(x=67,y=190,h=30)
-	(tk.Label(text = "TOn", bg='#007FFF')).place(x=167,y=190,h=30)
+	(tk.Label(text = "T[ms]", bg='#007FFF')).place(x=67,y=190,h=30)
+	(tk.Label(text = "Ton", bg='#007FFF')).place(x=167,y=190,h=30)
 	strobo_user = StringVar(rootW, value="100")
-	stroboT_user = StringVar(rootW, value="0.1")
+	stroboT_user = StringVar(rootW, value="20")
 	entr_strobo = tk.Entry(rootW, textvariable = strobo_user, exportselection=False)
 	entr_strobo.place(x=20,y=190,h=30,w=45)
 	global entr_stroboT
