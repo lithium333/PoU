@@ -34,7 +34,7 @@ def ilSecondoProcesso(queue_cmd,queue_dat,queue_ret,queue_tty):
 			if(newcom == "connect"):
 				ser_target = queue_dat.get()
 				try:
-					work_tty = serial.Serial(ser_target, baudrate=115200, writeTimeout = 0)
+					work_tty = serial.Serial(ser_target, baudrate=250000, writeTimeout = 0)
 				except:
 					queue_ret.put(int(-1)) # return FAIL
 				if(work_tty != None):

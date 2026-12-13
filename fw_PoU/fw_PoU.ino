@@ -44,7 +44,7 @@ uint8_t port_cnt=0;
 
 void setup() {
   wdt_disable();
-  Serial.begin(115200);
+  Serial.begin(250000);
   pinMode(PWMPORT_0,OUTPUT);
   pinMode(PWMPORT_1,OUTPUT);
   pinMode(PWMPORT_2,OUTPUT);
