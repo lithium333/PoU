@@ -8,8 +8,8 @@
 #define MAX_PORTS 6
 
 // EEPROM CELLS CONTAINING ADDR BASE4-8
-#define ROM_ADDR4 0
-#define ROM_ADDR8 1
+#define ROM_ADDR4 0x10
+#define ROM_ADDR8 0x11
 
 // KEYs
 #define KCODE_ADDR4 0x3 // Address 4-bit
@@ -65,7 +65,7 @@ void setup() {
   OCR2A = 0;
   OCR2B = 0;
   // read own addr
-  own_addr_base4 = EEPROM.read(ROM_ADDR4);
+  own_addr_base4 = EEPROM.read(ROM_ADDR4) & 0x0F ;
   own_addr_base8 = EEPROM.read(ROM_ADDR8);
 }
 
@@ -111,16 +111,18 @@ void loop() {
           if(d_key==KCODE_DATA4) { // DATA 4-BIT
             if (port_cnt<MAX_PORTS) { // write only if PORT is valid, extra data ignored
               uint8_t datamsb = d_val<<4;
-              data_read[port_cnt]=datamsb+d_val; // data is 4-MSB and 
+              data_read[port_cnt]=datamsb+d_val; // PWM value is 0x# mult. by 0x11 (0x00,0x11,0x22...0xFF)
             }
             port_cnt++;
             fsm_state=2; // wait for new command
           } else if (d_key==KCODE_DATA8) { // DATA 8-BIT
-            data_read[port_cnt]=d_val<<4; // SAVE 4-MSB
+            if (port_cnt<MAX_PORTS) { // write only if PORT is valid, extra data ignored
+              data_read[port_cnt]=d_val<<4; // SAVE 4-MSB
+            }
             fsm_state=3; // wait second part of data
           } else if (d_key==KCODE_SETA4) { // SET ADDR4 ID
             own_addr_base4=d_val;
-            EEPROM.put(ROM_ADDR4, own_addr_base4);
+            EEPROM.put(ROM_ADDR4, own_addr_base4 & 0x0F);
             fsm_state=2; // wait for new command
           } else if (d_key==KCODE_SETA8) { // SET ADDR8 ID
             addr_read=d_val<<4; // SAVE 4-MSB
@@ -154,7 +156,9 @@ void loop() {
           break;
       case 3: // 2nd packet base 8 data
           if(d_key==KCODE_DATA8) {
-            data_read[port_cnt]+=d_val; // SAVE 4-MSB
+            if (port_cnt<MAX_PORTS) { // write only if PORT is valid, extra data ignored
+              data_read[port_cnt]+=d_val; // SAVE 4-MSB
+            }
             port_cnt++;
             fsm_state=2;  // wait for other data
           } else {
